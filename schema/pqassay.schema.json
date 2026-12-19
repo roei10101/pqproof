@@ -131,7 +131,7 @@
           "type": "number", "minimum": 0.1, "maximum": 60000
         },
         "starttls": {
-          "enum": ["postgres", "mysql"],
+          "enum": ["postgres", "mysql", "ldap"],
           "description": "The application protocol that upgrades the connection to TLS before the handshake, for servers that do not speak TLS from the first byte. The OpenSSL checks run over the upgrade; the peer matrix and the invalid key share probes are left out. Cannot be combined with max-handshake-ms."
         }
       }

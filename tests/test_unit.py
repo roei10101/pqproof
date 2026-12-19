@@ -2017,7 +2017,9 @@ class StartTlsTest(unittest.TestCase):
         self.assertEqual(cfg.server.starttls, "postgres")
         cfg = self.config("version: 0\nserver:\n  port: 3306\n  starttls: mysql\n")
         self.assertEqual(cfg.server.starttls, "mysql")
-        self.assertIn("must be one of postgres, mysql",
+        cfg = self.config("version: 0\nserver:\n  port: 3389\n  starttls: ldap\n")
+        self.assertEqual(cfg.server.starttls, "ldap")
+        self.assertIn("must be one of postgres, mysql, ldap",
                       self.error("version: 0\nserver:\n  port: 25\n  starttls: smtp\n"))
         self.assertIn("cannot be combined with 'starttls'",
                       self.error("version: 0\nserver:\n  port: 1\n  starttls: postgres\n"
@@ -2069,6 +2071,13 @@ class StartTlsTest(unittest.TestCase):
         why = pqassay.starttls_refusal("postgres", [ssl_off])
         self.assertIn("ssl = on", why)
         self.assertNotIn("s_client:", why)
+
+    def test_refused_ldap_starttls(self):
+        # Real s_client 3.5 output: OpenLDAP 2.6 without a certificate.
+        refused = probe_from_fixture("s_client-3.5-starttls-ldap-no-certificate.txt")
+        why = pqassay.starttls_refusal("ldap", [refused])
+        self.assertIn("(s_client: STARTTLS failed, LDAP Result Code: 2)", why)
+        self.assertIn("TLSCertificateFile", why)
 
     def test_a_tls_level_failure_is_not_a_refused_upgrade(self):
         # MySQL 9.7 upgrades, then rejects the hybrid-only ClientHello: that

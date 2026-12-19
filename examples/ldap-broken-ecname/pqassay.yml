@@ -1,0 +1,8 @@
+# pqassay configuration (format version 0).
+# LDAP negotiates TLS with the StartTLS extended operation, so the checks
+# upgrade each connection first.
+version: 0
+server:
+  dockerfile: Dockerfile
+  port: 3389
+  starttls: ldap

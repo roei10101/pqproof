@@ -174,5 +174,8 @@
   "postgres-broken-17": {"exit": 1, "checks": {"server.interop": "fail", "server.fallback": "pass", "server.downgrade": "fail", "server.keyshare-preference": "warn"}},
   "mysql-good": {"exit": 0, "checks": {"server.interop": "pass", "server.fallback": "pass", "server.downgrade": "pass", "server.keyshare-preference": "pass", "server.session-keys": "pass"}},
   "mysql-broken-97": {"exit": 1, "checks": {"server.interop": "fail", "server.fallback": "pass", "server.downgrade": "fail", "server.keyshare-preference": "warn"}},
-  "mariadb-broken-official": {"exit": 1, "checks": {"server.interop": "fail", "server.fallback": "pass", "server.downgrade": "fail", "server.keyshare-preference": "warn"}}
+  "mariadb-broken-official": {"exit": 1, "checks": {"server.interop": "fail", "server.fallback": "pass", "server.downgrade": "fail", "server.keyshare-preference": "warn"}},
+  "ldap-good": {"exit": 0, "checks": {"server.interop": "pass", "server.fallback": "pass", "server.downgrade": "pass", "server.keyshare-preference": "pass", "server.session-keys": "pass"}},
+  "ldap-broken-ecname": {"exit": 1, "checks": {"server.interop": "fail", "server.fallback": "pass", "server.downgrade": "fail", "server.keyshare-preference": "warn"}},
+  "ldap-broken-noble": {"exit": 1, "checks": {"server.interop": "fail", "server.fallback": "pass", "server.downgrade": "fail", "server.keyshare-preference": "warn"}}
 }

@@ -18,7 +18,7 @@ server:
   # startup-timeout: 120   # optional; seconds to wait for the port (default 30)
   # max-handshake-bytes: 14000   # optional performance budget (docs/checks.md)
   # max-handshake-ms: 50         # optional performance budget (docs/checks.md)
-  # starttls: postgres     # optional; postgres or mysql: the server upgrades to TLS inside its protocol
+  # starttls: postgres     # optional; postgres, mysql or ldap: the server upgrades to TLS inside its protocol
 client:                    # optional; the client role
   dockerfile: Dockerfile.client
   context: .

@@ -404,6 +404,7 @@ server:
 | --- | --- | --- |
 | `postgres` | `SSLRequest` | PostgreSQL 18 and 17 on OpenSSL 3.5: examples `postgres-good`, `postgres-broken-groups`, `postgres-broken-17` |
 | `mysql` | the SSL flag in the client's handshake response | MySQL 26.10 and 9.7 on OpenSSL 3.5, MariaDB 11.8 on OpenSSL 3.0: examples `mysql-good`, `mysql-broken-97`, `mariadb-broken-official` |
+| `ldap` | the StartTLS extended operation (RFC 4511) | OpenLDAP 2.6 on OpenSSL 3.5 and 3.0: examples `ldap-good`, `ldap-broken-ecname`, `ldap-broken-noble` |
 
 Over STARTTLS the interoperability, fallback, downgrade, key-share
 preference, session, policy and ML-DSA certificate checks run as usual. The
@@ -411,6 +412,14 @@ peer matrix (Go, rustls, Java, BoringSSL), the invalid hybrid key share
 probes and the handshake time budget are left out, because those clients
 speak TLS from the first byte; the report's scope says so. Only protocols
 pqassay has tested against a real server are accepted.
+
+OpenLDAP's `TLSECName` (`olcTLSECName` in `cn=config`) is passed to OpenSSL
+as the group list and takes the tuple syntax, quoted in `slapd.conf`:
+`TLSECName "X25519MLKEM768 / X25519:P-256"`. Without it, OpenSSL 3.5's
+defaults offer the hybrid group too. A single curve such as `prime256v1`
+turns it off (example
+`ldap-broken-ecname`), and so does a distribution with OpenSSL 3.0, such as
+Ubuntu 24.04 (example `ldap-broken-noble`).
 
 Mail servers (`smtp`, `imap`) are not supported yet. Postfix, the usual SMTP
 server, refuses to start in pqassay's container: its start-up changes file
@@ -425,7 +434,8 @@ nothing was learnt about TLS. The message says why where it can: PostgreSQL
 answers the `SSLRequest` with "N" when `ssl` is off, and MySQL and MariaDB
 end the connection before TLS when the client's address matches no account
 ("Host ... is not allowed to connect"), so a test server needs an account for
-any host (`'%'`).
+any host (`'%'`). OpenLDAP answers StartTLS with result code 2 when it has
+no certificate and key.
 
 PostgreSQL 18 takes a group list in `ssl_groups`, with OpenSSL's tuple
 syntax: `ssl_groups = 'X25519MLKEM768 / X25519:P-256'`. Before 18, the

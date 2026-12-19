@@ -630,7 +630,7 @@ ROLE_KEYS = {"server": {"dockerfile", "context", "image", "port", "require-group
 # Application protocols whose upgrade to TLS pqassay performs before the
 # handshake (openssl s_client -starttls). Only protocols tested end to end
 # with a real server are listed.
-STARTTLS_PROTOCOLS = ("postgres", "mysql")
+STARTTLS_PROTOCOLS = ("postgres", "mysql", "ldap")
 
 # A DNS name or an IPv4 address; nothing a shell or docker could read as an
 # option or a second argument.
@@ -2400,13 +2400,14 @@ def starttls_args(protocol: str | None) -> list[str]:
 HANDSHAKE_WRITTEN_RE = re.compile(r"^SSL handshake has read \d+ bytes and written (\d+) bytes",
                                   re.M)
 TLS_CLIENT_HELLO_MIN_BYTES = 100
-# What s_client prints when the MySQL greeting is not one it can upgrade.
-# An error packet instead of a greeting (for example "Host ... is not allowed
-# to connect") shows up as "Only MySQL protocol version 10 is supported."
+# What s_client prints when the MySQL greeting is not one it can upgrade (an
+# error packet instead of a greeting, for example "Host ... is not allowed to
+# connect", shows up as "Only MySQL protocol version 10 is supported."), or
+# when an LDAP server refuses the StartTLS extended operation.
 STARTTLS_MESSAGE_RE = re.compile(
     r"^(?:Only MySQL protocol version 10 is supported\.|MySQL packet too short\.|"
     r"MySQL server handshake packet is broken\.|MySQL server does not support SSL\.|"
-    r"Cannot confirm server version\..*)$", re.M)
+    r"Cannot confirm server version\..*|STARTTLS failed, LDAP Result Code: \d+)$", re.M)
 STARTTLS_REFUSAL_HINTS = {
     "postgres": ("PostgreSQL answers the SSLRequest with \"N\" when ssl is off: check that "
                  "the server has ssl = on and a certificate and key"),
@@ -2414,6 +2415,10 @@ STARTTLS_REFUSAL_HINTS = {
               "matches no account (\"Host ... is not allowed to connect\"): give the "
               "test server an account for any host ('%'), as examples/mysql-good does, "
               "and check that it has a certificate and key"),
+    "ldap": ("OpenLDAP answers the StartTLS request with result code 2 (protocolError) "
+             "when it has no certificate and key: check TLSCertificateFile and "
+             "TLSCertificateKeyFile (olcTLSCertificateFile and olcTLSCertificateKeyFile "
+             "in cn=config)"),
 }
 
 

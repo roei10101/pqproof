@@ -105,6 +105,14 @@ MySQL and MariaDB from their official images, reached over STARTTLS
 | `mysql-broken-97` | MySQL 9.7 LTS on the same OpenSSL 3.5: accepts only P-256, P-384 and P-521 | interop and downgrade fail |
 | `mariadb-broken-official` | MariaDB 11.8 LTS (official image, Ubuntu 24.04, OpenSSL 3.0) | interop and downgrade fail |
 
+OpenLDAP 2.6 slapd, reached with LDAP StartTLS (`starttls: ldap`):
+
+| Example | Server | Expected |
+| --- | --- | --- |
+| `ldap-good` | Ubuntu 26.04 (OpenSSL 3.5), `TLSECName "X25519MLKEM768 / X25519:P-256"` | all pass |
+| `ldap-broken-ecname` | the same with `TLSECName prime256v1` | interop and downgrade fail |
+| `ldap-broken-noble` | Ubuntu 24.04 (OpenSSL 3.0), no `TLSECName` | interop and downgrade fail |
+
 Client role:
 
 | Example | Client groups (OpenSSL syntax) | Expected |
