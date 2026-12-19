@@ -1,0 +1,10 @@
+# pqassay configuration (format version 0).
+# Same as pqassay.yml with strict: true, which turns the ML-DSA client
+# warning into a failure.
+version: 0
+strict: true
+server:
+  dockerfile: Dockerfile
+  context: .
+  port: 8443
+  client-certificate: required

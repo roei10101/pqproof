@@ -1342,7 +1342,7 @@ class ConfigErrorMessageTest(unittest.TestCase):
     def test_suggests_the_closest_section_key(self):
         msg = self.load("version: 0\nserver:\n  prot: 4433\n")
         self.assertIn("unknown keys in 'server': 'prot' (did you mean 'port'?)", msg)
-        self.assertIn("Allowed: context, dockerfile, image, max-handshake-bytes", msg)
+        self.assertIn("Allowed: client-certificate, context, dockerfile, image, max-handshake-bytes", msg)
 
     def test_client_has_no_port(self):
         msg = self.load("version: 0\nclient:\n  port: 4433\n")
@@ -1880,6 +1880,156 @@ class SignaturePolicyTest(unittest.TestCase):
         self.assertEqual(self.client("ecdsa_secp256r1_sha256").status, "fail")
 
 
+class MutualTlsTest(unittest.TestCase):
+    """client-certificate: required (mTLS) in the server role."""
+
+    def config(self, text):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "Dockerfile").write_text("FROM scratch\n")
+            path = Path(d) / "pqassay.yml"
+            path.write_text(text)
+            return pqassay.load_config(path)
+
+    def test_config(self):
+        cfg = self.config("version: 0\nserver:\n  port: 1\n  client-certificate: required\n")
+        self.assertTrue(cfg.server.client_certificate)
+        self.assertFalse(self.config("version: 0\nserver:\n  port: 1\n").server.client_certificate)
+        with self.assertRaises(pqassay.ConfigError):
+            self.config("version: 0\nserver:\n  port: 1\n  client-certificate: optional\n")
+        with self.assertRaises(pqassay.ConfigError):
+            self.config("version: 0\nclient:\n  client-certificate: required\n")
+
+    def test_http_status_line_between_s_client_lines(self):
+        # s_client's stderr can land in the middle of the answer.
+        m = pqassay.HTTP_STATUS_RE.search("---\nrHTTP/1.1 200 OK\r\nServer: x\nead R BLOCK\n")
+        self.assertEqual(m.group(1), "HTTP/1.1 200 OK")
+
+    def probe(self, ok=True, response="", error=None):
+        p = ok_probe("X25519MLKEM768") if ok else failed_probe()
+        p.app_response = response
+        if error:
+            p.errors = [error]
+        return p
+
+    def test_no_cert_refused_in_handshake(self):
+        c = pqassay.check_client_certificate_required(
+            self.probe(ok=False, error="tlsv13 alert certificate required"),
+            self.probe(), [])
+        self.assertEqual((c.id, c.status), ("server.client-certificate-required", "pass"))
+        self.assertIn("certificate required", c.details)
+
+    def test_no_cert_refused_by_http_status(self):
+        c = pqassay.check_client_certificate_required(
+            self.probe(response="HTTP/1.1 400 Bad Request"),
+            self.probe(response="HTTP/1.1 200 OK"), ["rustls-default"])
+        self.assertEqual(c.status, "pass")
+        self.assertIn("'HTTP/1.1 400 Bad Request'", c.details)
+        self.assertIn("left out of the peer matrix: rustls-default", c.details)
+
+    def test_no_cert_let_in_fails(self):
+        c = pqassay.check_client_certificate_required(
+            self.probe(response="HTTP/1.1 200 OK"), self.probe(response="HTTP/1.1 200 OK"), [])
+        self.assertEqual(c.status, "fail")
+        self.assertIn("ssl_verify_client on", c.details)
+        # Not HTTP: no answer either way, and no alert, counts as let in.
+        c = pqassay.check_client_certificate_required(self.probe(), self.probe(), [])
+        self.assertEqual(c.status, "fail")
+
+    def test_valid_certificate_refused_fails(self):
+        c = pqassay.check_client_certificate_required(
+            self.probe(ok=False), self.probe(ok=False, error="alert unknown ca"), [])
+        self.assertEqual(c.status, "fail")
+        self.assertIn("ssl_client_certificate", c.details)
+
+    def test_mldsa_client(self):
+        base = self.probe(response="HTTP/1.1 200 OK")
+        c = pqassay.check_mldsa_client_auth(self.probe(response="HTTP/1.1 200 OK"), base)
+        self.assertEqual((c.id, c.status), ("server.mldsa-client-auth", "pass"))
+        refused = self.probe(response="HTTP/1.1 400 Bad Request")
+        self.assertEqual(pqassay.check_mldsa_client_auth(refused, base).status, "warn")
+        self.assertEqual(pqassay.check_mldsa_client_auth(refused, base, strict=True).status, "fail")
+        # No answer where the classical client got one: refused.
+        self.assertEqual(pqassay.check_mldsa_client_auth(self.probe(), base).status, "warn")
+        c = pqassay.check_mldsa_client_auth(self.probe(ok=False), self.probe(ok=False))
+        self.assertEqual(c.status, "warn")
+        self.assertIn("Not judged", c.summary)
+
+
+class SignaturePolicyTest(unittest.TestCase):
+    """require-signature: ML-DSA server authentication in both roles."""
+
+    def config(self, text):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "Dockerfile").write_text("FROM scratch\n")
+            path = Path(d) / "pqassay.yml"
+            path.write_text(text)
+            return pqassay.load_config(path)
+
+    def test_config(self):
+        cfg = self.config("version: 0\nserver:\n  port: 1\n  require-signature: mldsa87\n"
+                          "client:\n  require-signature: mldsa65\n")
+        self.assertEqual((cfg.server.require_signature, cfg.client.require_signature),
+                         ("mldsa87", "mldsa65"))
+        self.assertIsNone(self.config("version: 0\nserver:\n  port: 1\n").server.require_signature)
+        with self.assertRaises(pqassay.ConfigError) as ctx:
+            self.config("version: 0\nserver:\n  port: 1\n  require-signature: ML-DSA-65\n")
+        self.assertEqual(str(ctx.exception),
+                         "'server.require-signature' must be one of mldsa44, mldsa65, mldsa87, "
+                         "got 'ML-DSA-65' (did you mean 'mldsa65'?)")
+        for role in ("ssh-server:\n  port: 1", "ssh-client:", "kat:"):
+            with self.assertRaises(pqassay.ConfigError):
+                self.config(f"version: 0\n{role}\n  require-signature: mldsa65\n")
+
+    def test_s_client_certificate_line(self):
+        p = pqassay.Probe(peer="reference", peer_args=[])
+        pqassay.parse_s_client(
+            "Certificate chain\n 0 s:CN=app\n   i:CN=ca\n"
+            "   a:PKEY: ML-DSA-65, 15616 (bit); sigalg: ecdsa-with-SHA256\n"
+            "Peer signature type: mldsa65\nNew, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384\n", p)
+        self.assertEqual((p.signature, p.certificate),
+                         ("mldsa65", "ML-DSA-65 key, signed with ecdsa-with-SHA256"))
+
+    def server(self, signature, certificate="", ok=True):
+        p = ok_probe("X25519MLKEM768") if ok else failed_probe()
+        p.signature, p.certificate = signature, certificate
+        return pqassay.check_policy_signature("mldsa65", p)
+
+    def test_server_pass(self):
+        c = self.server("mldsa65", "ML-DSA-65 key, signed with ecdsa-with-SHA256")
+        self.assertEqual((c.id, c.status), ("server.policy-signature", "pass"))
+        self.assertEqual(c.details, "")
+
+    def test_server_pass_notes_go_and_ml_dsa_signed_certificates(self):
+        c = self.server("mldsa65", "ML-DSA-65 key, signed with ML-DSA-65")
+        self.assertEqual(c.status, "pass")
+        self.assertIn("go.dev/issue/82536", c.details)
+
+    def test_server_classical_signature_fails(self):
+        c = self.server("ecdsa_secp256r1_sha256", "id-ecPublicKey key, signed with ecdsa-with-SHA256")
+        self.assertEqual(c.status, "fail")
+        self.assertEqual(c.summary, "The policy requires mldsa65, but the server signed with "
+                                    "ecdsa_secp256r1_sha256.")
+        self.assertIn("ML-DSA-65 certificate", c.details)
+        self.assertEqual(self.server(None, ok=False).status, "fail")
+
+    def client(self, signature, ok=True):
+        p = ok_probe("X25519MLKEM768", role="client", app_exit=0) if ok else \
+            failed_probe(role="client", app_exit=1)
+        p.signature = signature
+        return pqassay.check_client_policy_signature("mldsa65", p)
+
+    def test_client(self):
+        c = self.client("mldsa65")
+        self.assertEqual((c.id, c.status), ("client.policy-signature", "pass"))
+        c = self.client(None, ok=False)
+        self.assertEqual(c.status, "fail")
+        self.assertIn("signature_algorithms_cert", c.details)
+        self.assertIn("go.dev/issue/82536", c.details)
+        self.assertEqual(self.client("ecdsa_secp256r1_sha256").status, "fail")
+
+
 class RunDeadlineTest(unittest.TestCase):
     def test_tracks_and_forgets_named_resources(self):
         live = pqassay._LIVE_RESOURCES
@@ -2040,6 +2190,10 @@ class StartTlsTest(unittest.TestCase):
                                  "  max-handshake-ms: 5\n"))
         self.assertIn("unknown keys in 'client'",
                       self.error("version: 0\nclient:\n  starttls: postgres\n"))
+        # The mTLS probes compare HTTP responses, so they need TLS from the start.
+        self.assertIn("'server.client-certificate' cannot be combined with 'starttls'",
+                      self.error("version: 0\nserver:\n  port: 1\n  starttls: postgres\n"
+                                 "  client-certificate: required\n"))
 
     def test_controls_run_the_same_clients_as_the_checks(self):
         # The controls must not run peers whose images were not pulled.
@@ -2239,6 +2393,22 @@ class PerformanceBudgetTest(unittest.TestCase):
 
 class ProxyForwardingTest(unittest.TestCase):
     """pqassay.yml "upstream:" and the check server.proxy-forwarding."""
+
+    def test_forwarding_probe_presents_the_client_certificate_in_mtls_mode(self):
+        from unittest import mock
+        seen = []
+
+        def fake_run(*args, **kwargs):
+            seen.append(args)
+            return mock.Mock(stdout="HTTP/1.1 200 OK\n", stderr="")
+
+        with mock.patch.object(pqassay, "docker_run_probe", fake_run):
+            pqassay.run_forwarding_probe("net", "ref", "app", 443, "/")
+            with mock.patch.object(pqassay, "MTLS_CLIENT_DIR", Path("/tmp/c")):
+                pqassay.run_forwarding_probe("net", "ref", "app", 443, "/")
+        self.assertNotIn("-cert", seen[0])
+        self.assertIn("-cert", seen[1])
+        self.assertIn(f"/tmp/c:{pqassay.MTLS_MOUNT}:ro", seen[1])
 
     config = StartupTimeoutTest.config
     error = StartupTimeoutTest.error

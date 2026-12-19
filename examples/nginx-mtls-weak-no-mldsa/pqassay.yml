@@ -1,0 +1,9 @@
+# pqassay configuration (format version 0).
+# Paths are relative to the directory of this file.
+# client-certificate: required puts the server role in mTLS mode.
+version: 0
+server:
+  dockerfile: Dockerfile
+  context: .
+  port: 8443
+  client-certificate: required

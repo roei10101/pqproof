@@ -25,8 +25,10 @@
  * message callback (two ClientHellos in one handshake mean the server sent
  * one). In client mode the certificate is not verified,
  * like `openssl s_client` without -verify_return_error: pqassay judges key
- * exchange, not the certificate. The exit status is 0 whenever a result was
- * printed.
+ * exchange, not the certificate. With -client-cert and -client-key, the
+ * client presents a certificate when the server asks for one (mTLS) and
+ * waits briefly after the handshake for the server to reject it. The exit
+ * status is 0 whenever a result was printed.
  */
 #include <netdb.h>
 #include <stdint.h>
@@ -47,6 +49,9 @@
 
 static const char *opt_connect, *opt_servername, *opt_groups;
 static const char *opt_cert, *opt_key;
+static const char *opt_client_cert, *opt_client_key;
+/* How long a client with a certificate waits for the server to reject it. */
+#define CLIENT_CERT_WAIT_S 3
 static int opt_accept;
 
 /* Index for the ClientHello counter stored on each SSL object. */
@@ -159,6 +164,10 @@ static SSL_CTX *make_ctx(int server)
     if (server && (SSL_CTX_use_certificate_chain_file(ctx, opt_cert) != 1
                    || SSL_CTX_use_PrivateKey_file(ctx, opt_key, SSL_FILETYPE_PEM) != 1))
         goto err;
+    if (!server && opt_client_cert != NULL
+        && (SSL_CTX_use_certificate_chain_file(ctx, opt_client_cert) != 1
+            || SSL_CTX_use_PrivateKey_file(ctx, opt_client_key, SSL_FILETYPE_PEM) != 1))
+        goto err;
     return ctx;
 err:
     SSL_CTX_free(ctx);
@@ -209,6 +218,23 @@ static int run_client(void)
         ok = 1;
     else
         last_error(error, sizeof(error), "handshake failed");
+    if (ok && opt_client_cert != NULL) {
+        /*
+         * In TLS 1.3 the client's handshake ends before the server has
+         * checked its certificate; a server that rejects it says so with an
+         * alert right after. No alert before the timeout means accepted.
+         */
+        struct timeval wait = {CLIENT_CERT_WAIT_S, 0};
+        char byte;
+        int n;
+
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof(wait));
+        n = SSL_read(ssl, &byte, 1);
+        if (n <= 0 && SSL_get_error(ssl, n) == SSL_ERROR_SSL) {
+            ok = 0;
+            last_error(error, sizeof(error), "server rejected the client certificate");
+        }
+    }
 done:
     print_result(ssl, ok, error);
     if (ssl != NULL)
@@ -320,6 +346,10 @@ int main(int argc, char **argv)
             opt_cert = value;
         else if (strcmp(flag, "key") == 0)
             opt_key = value;
+        else if (strcmp(flag, "client-cert") == 0)
+            opt_client_cert = value;
+        else if (strcmp(flag, "client-key") == 0)
+            opt_client_key = value;
         else {
             print_result(NULL, 0, "unknown argument");
             return 0;

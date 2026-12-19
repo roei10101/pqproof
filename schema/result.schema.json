@@ -190,6 +190,10 @@
                 "type": "string",
                 "description": "Server role, OpenSSL clients only: the server certificate's key type and its issuer's signature algorithm, e.g. \"ML-DSA-65 key, signed with ecdsa-with-SHA256\"."
               },
+              "app_response": {
+                "type": "string",
+                "description": "Server role, mTLS client certificate probes only: the first line of the application's answer to an HTTP/1.0 request, e.g. \"HTTP/1.1 400 Bad Request\"."
+              },
               "peer_desc": {
                 "type": "string"
               },

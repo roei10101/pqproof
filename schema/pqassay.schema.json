@@ -62,6 +62,10 @@
       "enum": ["mldsa44", "mldsa65", "mldsa87"],
       "description": "Optional policy: the ML-DSA handshake signature the application must use, for example mldsa87 for CNSA 2.0. Server role: a default OpenSSL 3.5 client, which offers ML-DSA first, must get this signature. Client role: the application must complete a handshake with a server whose whole chain uses it. Adds the check <role>.policy-signature."
     },
+    "requireSignature": {
+      "enum": ["mldsa44", "mldsa65", "mldsa87"],
+      "description": "Optional policy: the ML-DSA handshake signature the application must use, for example mldsa87 for CNSA 2.0. Server role: a default OpenSSL 3.5 client, which offers ML-DSA first, must get this signature. Client role: the application must complete a handshake with a server whose whole chain uses it. Adds the check <role>.policy-signature."
+    },
     "image": {
       "type": "string",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._/:@-]*$",
@@ -120,6 +124,11 @@
         "image": {"$ref": "#/$defs/image"},
         "port": {"$ref": "#/$defs/serverRole/properties/port"},
         "require-group": {"$ref": "#/$defs/requireGroup"},
+        "require-signature": {"$ref": "#/$defs/requireSignature"},
+        "client-certificate": {
+          "const": "required",
+          "description": "The server requires client certificates (mTLS). pqassay mounts a CA bundle at $PQASSAY_CLIENT_CA_FILE, which the server must trust for client certificates, and every reference client presents a certificate issued by it. Adds the checks server.client-certificate-required and server.mldsa-client-auth; the peer matrix is limited to the Go and OpenSSL 4.1 clients."
+        },
         "require-signature": {"$ref": "#/$defs/requireSignature"},
         "startup-timeout": {"$ref": "#/$defs/startupTimeout"},
         "max-handshake-bytes": {

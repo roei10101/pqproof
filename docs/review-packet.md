@@ -72,6 +72,8 @@ errors fails.
 | No downgrade | a default OpenSSL 3.5 client gets the hybrid group | default `s_client` | honest peers only, no active attacker |
 | Key-share preference (warning) | a client that supports the hybrid but sends an X25519 key share first is asked for the hybrid | `s_client -groups X25519:X25519MLKEM768` | a policy choice (HelloRetryRequest cost), hence a warning |
 | Certificate fallback (ML-DSA servers only) | a client without ML-DSA still gets a classical signature | `s_client` with classical `-sigalgs` | handshake signature only; no chain validation, no composite certificates |
+| Client certificate required (mTLS, optional) | a client without a certificate is refused, one with the test P-256 certificate is let in | `s_client` without and with `-cert`, each sending `GET /`; refused = alert, or a different or missing HTTP answer | non-HTTP servers that refuse after the handshake look like they let the client in |
+| ML-DSA client certificate (mTLS, warning) | a client authenticating with ML-DSA-65 is let in like the P-256 one | `s_client -cert` with an ML-DSA-65 certificate and CA | one parameter set; no composite certificates |
 | Policy group (optional) | the server accepts the required group and keeps it for a client that prefers it | `s_client` with only that group, then with it first | only the groups OpenSSL 3.5 implements |
 | Peer matrix | each listed real client gets what its row says | Go 1.27, rustls 0.23 (aws-lc-rs), Java 27 and 21, BoringSSL, each with and without PQC | pinned versions; a weekly job reports newer releases |
 
@@ -129,8 +131,11 @@ is question 3.
 4. **TLS 1.2** is reported but not judged.
 5. **Certificates:** ML-DSA is checked for the handshake signature in the
    server role, and, with `require-signature`, for a full ML-DSA chain in
-   the client role. Composite certificates (no peer supports them in TLS)
-   and client certificates are not.
+   the client role. Client certificates (mutual TLS) are checked in the
+   server role with `client-certificate: required`; refusals after the
+   handshake are recognised only for HTTP servers. Composite certificates
+   (no peer supports them in TLS) and the application as an mTLS client are
+   not.
 6. **Peer drift:** verdicts are relative to pinned peer versions. The
    ecosystem watch reports new releases weekly, but defaults can change
    between a release and our update.

@@ -29,15 +29,19 @@
 //
 // In client mode the certificate is not verified, like `openssl s_client`
 // without -verify_return_error: pqassay judges key exchange, not the
-// certificate.
+// certificate. With -client-cert and -client-key it presents a client
+// certificate when the server asks for one (mTLS), and waits briefly after
+// the handshake for the server to reject it.
 package main
 
 import (
 	"bytes"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"runtime"
@@ -178,6 +182,8 @@ func main() {
 	serverName := flag.String("servername", "", "SNI host name (default: the host of -connect)")
 	groups := flag.String("groups", "", "colon-separated groups to offer, in order (default: Go's defaults)")
 	timeout := flag.Duration("timeout", 10*time.Second, "connect and handshake timeout")
+	clientCert := flag.String("client-cert", "", "client mode: PEM certificate chain to present when the server asks for one (mTLS)")
+	clientKey := flag.String("client-key", "", "client mode: PEM private key for -client-cert")
 	splitAt := flag.Int("split-first-write", 0, "client mode: send the ClientHello as two TCP segments, the first this many bytes")
 	bench := flag.Int("bench", 0, "client mode: run this many full handshakes and print their median and p95 time and the handshake bytes (see bench.go)")
 	share := flag.String("hybrid-share", "", "client mode: send one hand-built ClientHello with a valid, bad-coefficient or short X25519MLKEM768 share and report the answer (see hybridshare.go); server mode (with -accept): answer each ClientHello with a hand-built ServerHello carrying a valid, short or zero-x25519 share (see servershare.go)")
@@ -234,6 +240,14 @@ func main() {
 		}
 	}
 
+	if *clientCert != "" {
+		pair, err := tls.LoadX509KeyPair(*clientCert, *clientKey)
+		if err != nil {
+			res.Error = "client certificate: " + err.Error()
+			return
+		}
+		cfg.Certificates = []tls.Certificate{pair}
+	}
 	if *bench > 0 {
 		out, _ := json.Marshal(runBench(*connect, cfg, *bench, *timeout, res.Peer))
 		fmt.Println(string(out))
@@ -253,7 +267,29 @@ func main() {
 		res.Error = err.Error()
 		return
 	}
+	if *clientCert != "" {
+		// In TLS 1.3 the client's handshake ends before the server has
+		// checked its certificate; a server that rejects it says so with an
+		// alert right after. Wait for one, briefly: no alert means accepted.
+		if err := awaitRejection(conn, 3*time.Second); err != nil {
+			res.Error = "server rejected the client certificate: " + err.Error()
+			return
+		}
+	}
 	describe(conn.ConnectionState(), &res)
+}
+
+// awaitRejection reads from conn until the deadline. It returns the error
+// if the server sent an alert; a timeout, data or a clean close mean the
+// server accepted the connection.
+func awaitRejection(conn *tls.Conn, wait time.Duration) error {
+	conn.SetReadDeadline(time.Now().Add(wait))
+	_, err := conn.Read(make([]byte, 1))
+	var netErr net.Error
+	if err == nil || err == io.EOF || (errors.As(err, &netErr) && netErr.Timeout()) {
+		return nil
+	}
+	return err
 }
 
 // splitConn sends its first Write in two parts, with a pause in between, so
